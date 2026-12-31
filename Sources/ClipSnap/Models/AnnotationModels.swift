@@ -63,7 +63,7 @@ public enum AnnotationTool: String, CaseIterable, Identifiable, Sendable {
         case .highlighter: return "highlighter"
         case .badge: return "1.circle.fill"
         case .symbol: return "star.circle"
-        case .text: return "textformat"
+        case .text: return "character.cursor.ibeam"
         case .mosaic: return "checkerboard.rectangle"
         case .crop: return "crop"
         }

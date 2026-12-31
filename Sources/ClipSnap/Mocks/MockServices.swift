@@ -110,6 +110,26 @@ public final class MockClipboardService: ClipboardServiceProtocol {
             ),
             ClipboardItem(
                 kind: .text,
+                createdAt: now.addingTimeInterval(-1350),
+                isPinned: false,
+                sourceAppName: "Figma",
+                sourceAppBundleID: "com.figma.Desktop",
+                contentHash: "mock-hex-color",
+                textContent: "#4575F7",
+                isCodeLike: false
+            ),
+            ClipboardItem(
+                kind: .text,
+                createdAt: now.addingTimeInterval(-1800),
+                isPinned: false,
+                sourceAppName: "Safari 浏览器",
+                sourceAppBundleID: "com.apple.Safari",
+                contentHash: "mock-hig-url",
+                textContent: "https://developer.apple.com/design/human-interface-guidelines",
+                isCodeLike: false
+            ),
+            ClipboardItem(
+                kind: .text,
                 createdAt: now.addingTimeInterval(-2600),
                 isPinned: false,
                 sourceAppName: "微信",

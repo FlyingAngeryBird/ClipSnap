@@ -72,214 +72,475 @@ public final class SettingsViewModel: ObservableObject {
         settingsStore.resetToDefaults()
         settings = settingsStore.settings
         onHotKeysChanged(settings)
-        HUDToastPresenter.shared.show("已恢复默认设置")
+        HUDToastPresenter.shared.show("已恢复默认偏好设置")
     }
 
     public func clearUnpinnedHistory() {
         clipboardService.clearUnpinnedHistory()
-        HUDToastPresenter.shared.show("已清空未置顶剪贴板历史", symbolName: "trash.fill")
+        HUDToastPresenter.shared.show("已清空未置顶剪贴板记录", symbolName: "trash.fill")
+    }
+}
+
+private enum SettingsPane: String, CaseIterable, Identifiable {
+    case general = "通用"
+    case shortcuts = "快捷键"
+    case permissions = "系统权限"
+
+    var id: String { rawValue }
+
+    var symbol: String {
+        switch self {
+        case .general: return "slider.horizontal.3"
+        case .shortcuts: return "command"
+        case .permissions: return "checkmark.shield"
+        }
     }
 }
 
 public struct SettingsView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject public var viewModel: SettingsViewModel
+    @State private var selectedPane: SettingsPane = .general
     @State private var showClearConfirm = false
+    @Namespace private var settingsTabNamespace
 
     public init(viewModel: SettingsViewModel) {
         self.viewModel = viewModel
     }
 
     public var body: some View {
+        let accent = ClipSnapTheme.accent(for: colorScheme)
+
         VStack(spacing: 0) {
-            TabView {
-                generalTab
-                    .tabItem {
-                        Label("通用", systemImage: "slider.horizontal.3")
+            headerBar(accent: accent)
+
+            Rectangle()
+                .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.065))
+                .frame(height: 0.75)
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    switch selectedPane {
+                    case .general:
+                        generalContent(accent: accent)
+                    case .shortcuts:
+                        shortcutsContent(accent: accent)
+                    case .permissions:
+                        permissionsContent(accent: accent)
                     }
-
-                shortcutsTab
-                    .tabItem {
-                        Label("快捷键", systemImage: "command")
-                    }
-
-                permissionsTab
-                    .tabItem {
-                        Label("系统权限", systemImage: "lock.shield")
-                    }
-            }
-            .padding(16)
-
-            Divider().opacity(0.5)
-
-            HStack {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(viewModel.isMockBackend ? Color.orange : Color.green)
-                        .frame(width: 7, height: 7)
-                    Text(viewModel.isMockBackend ? "前端 Mock 预览模式（待 Codex 接入 Core 后端）" : "原生后端引擎已就绪")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
                 }
-                Spacer()
-                Button("恢复默认") {
-                    viewModel.resetDefaults()
-                }
-                .controlSize(.small)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(Color.primary.opacity(0.025))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Rectangle()
+                .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.065))
+                .frame(height: 0.75)
+
+            footerBar
         }
-        .frame(width: 520, height: 390)
-    }
-
-    // MARK: - Tab 1: General
-
-    private var generalTab: some View {
-        Form {
-            Section {
-                Toggle("开机自动启动", isOn: $viewModel.settings.launchAtLogin)
-                    .onChange(of: viewModel.settings.launchAtLogin) { _, _ in viewModel.persistSettings() }
-
-                Toggle("选中历史后自动粘贴回原窗口", isOn: $viewModel.settings.autoPasteEnabled)
-                    .onChange(of: viewModel.settings.autoPasteEnabled) { _, _ in viewModel.persistSettings() }
-
-                Toggle("自动忽略密码管理器等敏感内容", isOn: $viewModel.settings.ignoreConcealedContent)
-                    .onChange(of: viewModel.settings.ignoreConcealedContent) { _, _ in viewModel.persistSettings() }
+        .frame(width: 548, height: 496)
+        .background(
+            ZStack {
+                VisualEffectBackground(material: .underWindowBackground, blendingMode: .behindWindow)
+                ClipSnapTheme.windowVeil(for: colorScheme)
             }
-
-            Section {
-                Picker("历史保留上限（不含置顶）", selection: $viewModel.settings.maxHistoryCount) {
-                    ForEach(AppSettings.historyCountOptions, id: \.self) { count in
-                        Text("\(count) 条").tag(count)
-                    }
-                }
-                .onChange(of: viewModel.settings.maxHistoryCount) { _, _ in viewModel.persistSettings() }
-
-                Picker("默认打码方式", selection: $viewModel.settings.defaultMosaicStyle) {
-                    ForEach(MosaicStyle.allCases) { style in
-                        Text(style.rawValue).tag(style)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: viewModel.settings.defaultMosaicStyle) { _, _ in viewModel.persistSettings() }
-            }
-
-            Section {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("清理本地历史缓存")
-                            .font(.system(size: 13))
-                        Text("仅删除未置顶的文字与图片记录，释放磁盘占用")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("清空未置顶历史", role: .destructive) {
-                        showClearConfirm = true
-                    }
-                }
-            }
-        }
-        .formStyle(.grouped)
+        )
         .alert("确认清空未置顶的剪贴板历史？", isPresented: $showClearConfirm) {
             Button("取消", role: .cancel) {}
             Button("确认清空", role: .destructive) {
                 viewModel.clearUnpinnedHistory()
             }
         } message: {
-            Text("置顶的常用条目将被保留，其余记录与图片缓存将被清理。")
+            Text("置顶的常用条目将被保留，其余记录与本地缩略图缓存将被清理。")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            viewModel.refreshPermissions()
+        }
+    }
+
+    // MARK: - Brand & Sliding Segmented Header
+
+    private func headerBar(accent: Color) -> some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(ClipSnapTheme.primaryPillGradient)
+                    .frame(width: 34, height: 34)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.32), lineWidth: 0.75)
+                    .frame(width: 34, height: 34)
+                Image(systemName: "bird.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text("ClipSnap")
+                    .font(.system(size: 14, weight: .bold))
+                Text("极速原生剪贴板与标注")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            HStack(spacing: 3) {
+                ForEach(SettingsPane.allCases) { pane in
+                    let active = selectedPane == pane
+                    Button {
+                        withAnimation(.spring(response: 0.20, dampingFraction: 0.86)) {
+                            selectedPane = pane
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: pane.symbol)
+                                .font(.system(size: 11, weight: active ? .semibold : .medium))
+                                .foregroundStyle(active ? accent : .secondary)
+                            Text(pane.rawValue)
+                                .font(.system(size: 12, weight: active ? .semibold : .medium))
+                                .foregroundStyle(active ? Color.primary : Color.secondary)
+                                .lineLimit(1)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background {
+                            if active {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(colorScheme == .dark ? Color.white.opacity(0.13) : Color.white.opacity(0.95))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(
+                                                colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.08),
+                                                lineWidth: 0.6
+                                            )
+                                    )
+                                    .matchedGeometryEffect(id: "settingsPanePill", in: settingsTabNamespace)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(3)
+            .fixedSize(horizontal: true, vertical: false)
+            .background(
+                RoundedRectangle(cornerRadius: 10.5, style: .continuous)
+                    .fill(ClipSnapTheme.recessedTrackFill(for: colorScheme))
+            )
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+        .padding(.bottom, 12)
+    }
+
+    // MARK: - Tab 1: General
+
+    private func generalContent(accent: Color) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SettingsCard(title: "工作流与隐私") {
+                settingsToggleRow(
+                    icon: "power",
+                    tint: ClipSnapTheme.emerald,
+                    title: "开机自动启动",
+                    subtitle: "登录 macOS 时静默常驻菜单栏，随叫随到",
+                    isOn: $viewModel.settings.launchAtLogin
+                )
+
+                cardRowDivider
+
+                settingsToggleRow(
+                    icon: "arrow.turn.down.left",
+                    tint: accent,
+                    title: "选中历史后自动粘贴回原窗口",
+                    subtitle: "单击卡片或按回车即刻粘贴至刚才的光标处",
+                    isOn: $viewModel.settings.autoPasteEnabled
+                )
+
+                cardRowDivider
+
+                settingsToggleRow(
+                    icon: "lock.shield",
+                    tint: ClipSnapTheme.pinAmber,
+                    title: "自动避让密码管理器等敏感内容",
+                    subtitle: "忽略 1Password、系统钥匙串等标记的机密剪贴",
+                    isOn: $viewModel.settings.ignoreConcealedContent
+                )
+            }
+
+            SettingsCard(title: "存储容量与标注默认项") {
+                HStack {
+                    rowBadge(icon: "internaldrive", tint: accent)
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text("历史保留上限（不含置顶）")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("超出条数后自动淘汰最早的未置顶记录")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Picker("", selection: $viewModel.settings.maxHistoryCount) {
+                        ForEach(AppSettings.historyCountOptions, id: \.self) { count in
+                            Text("\(count) 条").tag(count)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 96)
+                    .onChange(of: viewModel.settings.maxHistoryCount) { _, _ in viewModel.persistSettings() }
+                }
+
+                cardRowDivider
+
+                HStack {
+                    rowBadge(icon: "checkerboard.rectangle", tint: accent)
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text("默认打码方式")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("区域截图或独立画板中使用马赛克工具的初始样式")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    HStack(spacing: 2) {
+                        ForEach(MosaicStyle.allCases) { style in
+                            let selected = viewModel.settings.defaultMosaicStyle == style
+                            Button {
+                                viewModel.settings.defaultMosaicStyle = style
+                                viewModel.persistSettings()
+                            } label: {
+                                Text(style.rawValue)
+                                    .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                                    .foregroundStyle(selected ? accent : .secondary)
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 24)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .fill(selected ? accent.opacity(0.15) : Color.clear)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(2)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(ClipSnapTheme.recessedTrackFill(for: colorScheme))
+                    )
+                }
+
+                cardRowDivider
+
+                HStack {
+                    rowBadge(icon: "trash", tint: ClipSnapTheme.dangerRose)
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text("清理本地历史缓存")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("仅清除未置顶的文本与图片缓存，释放磁盘空间")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button {
+                        showClearConfirm = true
+                    } label: {
+                        Text("清空未置顶")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(ClipSnapTheme.dangerRose)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                                    .fill(ClipSnapTheme.dangerRose.opacity(0.12))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func settingsToggleRow(
+        icon: String,
+        tint: Color,
+        title: String,
+        subtitle: String,
+        isOn: Binding<Bool>
+    ) -> some View {
+        HStack {
+            rowBadge(icon: icon, tint: tint)
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(title)
+                    .font(.system(size: 13, weight: .medium))
+                Text(subtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .onChange(of: isOn.wrappedValue) { _, _ in
+                    viewModel.persistSettings()
+                }
         }
     }
 
     // MARK: - Tab 2: Shortcuts
 
-    private var shortcutsTab: some View {
-        Form {
-            Section("全局呼出热键") {
-                Picker("剪贴板历史浮窗", selection: $viewModel.settings.historyShortcut) {
-                    ForEach(HotKeyShortcut.historyPresets, id: \.self) { preset in
-                        Text(preset.displayLabel).tag(preset)
+    private func shortcutsContent(accent: Color) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SettingsCard(title: "全局呼出热键") {
+                HStack {
+                    rowBadge(icon: "sparkles.rectangle.stack", tint: accent)
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text("呼出 / 隐藏剪贴板浮窗")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("在任意应用中一键调出历史记录")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    Picker("", selection: $viewModel.settings.historyShortcut) {
+                        ForEach(HotKeyShortcut.historyPresets, id: \.self) { preset in
+                            Text(preset.displayLabel).tag(preset)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 148)
+                    .onChange(of: viewModel.settings.historyShortcut) { _, _ in viewModel.persistSettings() }
                 }
-                .onChange(of: viewModel.settings.historyShortcut) { _, _ in viewModel.persistSettings() }
 
-                Picker("区域截图与标注", selection: $viewModel.settings.captureShortcut) {
-                    ForEach(HotKeyShortcut.capturePresets, id: \.self) { preset in
-                        Text(preset.displayLabel).tag(preset)
+                cardRowDivider
+
+                HStack {
+                    rowBadge(icon: "viewfinder", tint: accent)
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text("区域截图与原地标注")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("框选屏幕松手后直接浮现标注工具坞")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    Picker("", selection: $viewModel.settings.captureShortcut) {
+                        ForEach(HotKeyShortcut.capturePresets, id: \.self) { preset in
+                            Text(preset.displayLabel).tag(preset)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 148)
+                    .onChange(of: viewModel.settings.captureShortcut) { _, _ in viewModel.persistSettings() }
                 }
-                .onChange(of: viewModel.settings.captureShortcut) { _, _ in viewModel.persistSettings() }
             }
 
-            Section("面板与编辑器内常用快捷键") {
-                shortcutInfoRow(title: "速贴前 9 条历史", keys: "⌘1 – ⌘9")
-                shortcutInfoRow(title: "标注编辑当前选中图片", keys: "E / ⌘E")
-                shortcutInfoRow(title: "置顶 / 取消置顶", keys: "⌘P")
-                shortcutInfoRow(title: "标注完成并粘贴发送", keys: "↵")
-                shortcutInfoRow(title: "撤销 / 重做标注", keys: "⌘Z / ⇧⌘Z")
+            SettingsCard(title: "浮窗与标注画板快捷键") {
+                shortcutRow("极速粘贴前 9 条记录", keys: ["⌘1", "…", "⌘9"])
+                cardRowDivider
+                shortcutRow("纯文本无格式粘贴", keys: ["⇧↵"])
+                cardRowDivider
+                shortcutRow("空格高清大图 / 长文预览", keys: ["Space"])
+                cardRowDivider
+                shortcutRow("用矢量画板二次标注图片", keys: ["E", "⌘E"])
+                cardRowDivider
+                shortcutRow("置顶 / 删除当前选中记录", keys: ["⌘P", "⌘⌫"])
             }
         }
-        .formStyle(.grouped)
     }
 
-    private func shortcutInfoRow(title: String, keys: String) -> some View {
+    private func shortcutRow(_ title: String, keys: [String]) -> some View {
         HStack {
             Text(title)
                 .font(.system(size: 12.5))
+                .foregroundStyle(.primary)
             Spacer()
-            KeycapBadge(keys)
+            HStack(spacing: 4) {
+                ForEach(keys, id: \.self) { k in
+                    if k == "…" {
+                        Text("–")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tertiary)
+                    } else {
+                        KeycapBadge(k)
+                    }
+                }
+            }
         }
     }
 
     // MARK: - Tab 3: Permissions
 
-    private var permissionsTab: some View {
-        VStack(alignment: .leading, spacing: 14) {
+    private func permissionsContent(accent: Color) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
             permissionCard(
-                icon: "hand.raised.circle.fill",
-                title: "辅助功能权限（用于自动粘贴）",
-                description: "授权后，选中历史或完成截图标注按回车即可直接粘贴到微信、文档或浏览器光标处。",
+                icon: "hand.point.up.left.fill",
+                title: "辅助功能权限（自动回贴）",
+                description: "授权后，单击历史卡片或完成截图标注按回车即可直接粘贴到微信、飞书、终端或浏览器光标处。",
                 status: viewModel.accessibilityStatus,
                 action: viewModel.requestAccessibility
             )
 
             permissionCard(
-                icon: "rectangle.dashed.badge.record",
-                title: "屏幕录制权限（用于区域截图）",
-                description: "仅在你按下 \(viewModel.settings.captureShortcut.displayLabel) 主动框选截图时抓屏，后台绝不静默录屏。",
+                icon: "viewfinder.circle.fill",
+                title: "屏幕录制权限（区域截图）",
+                description: "仅在你主动按下 \(viewModel.settings.captureShortcut.displayLabel) 框选屏幕瞬间抓屏，纯本地运行、绝不静默录屏。",
                 status: viewModel.screenRecordingStatus,
                 action: viewModel.requestScreenRecording
             )
 
             HStack(spacing: 10) {
-                Text("提示：开启「屏幕录制」开关后，需重启一次 ClipSnap 生效")
-                    .font(.system(size: 11))
+                Image(systemName: "info.circle")
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
+                Text("开启「屏幕录制」开关后，点击右侧重启即可立即生效")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+
                 Spacer()
+
                 Button {
                     viewModel.refreshPermissions()
                 } label: {
-                    Label("刷新状态", systemImage: "arrow.clockwise")
-                        .font(.system(size: 12))
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("刷新")
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.primary.opacity(0.07))
+                    )
                 }
+                .buttonStyle(.plain)
+
                 if viewModel.screenRecordingStatus != .granted || viewModel.accessibilityStatus != .granted {
                     Button {
                         viewModel.relaunchApp()
                     } label: {
-                        Label("重启生效", systemImage: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 12))
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("重启生效")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(ClipSnapTheme.primaryPillGradient)
+                        )
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+                    .buttonStyle(.plain)
                 }
             }
-
-            Spacer()
-        }
-        .padding(.top, 6)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            viewModel.refreshPermissions()
+            .padding(.top, 4)
         }
     }
 
@@ -290,48 +551,158 @@ public struct SettingsView: View {
         status: PermissionStatus,
         action: @escaping () -> Void
     ) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 24))
-                .foregroundStyle(status == .granted ? Color.green : Color.orange)
+        let granted = status == .granted
+        let statusTint = granted ? ClipSnapTheme.emerald : ClipSnapTheme.pinAmber
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+        return HStack(alignment: .center, spacing: 13) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(statusTint.opacity(0.14))
+                    .frame(width: 38, height: 38)
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(statusTint)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 7) {
                     Text(title)
                         .font(.system(size: 13, weight: .semibold))
-                    Text(status.label)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(status == .granted ? Color.green : Color.orange)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            Capsule()
-                                .fill((status == .granted ? Color.green : Color.orange).opacity(0.14))
-                        )
+
+                    HStack(spacing: 3.5) {
+                        Circle()
+                            .fill(statusTint)
+                            .frame(width: 5.5, height: 5.5)
+                        Text(status.label)
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .foregroundStyle(statusTint)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(statusTint.opacity(0.13)))
                 }
+
                 Text(description)
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
+                    .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 8)
+
+            if !granted {
+                Button(action: action) {
+                    Text("前往授权")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(ClipSnapTheme.primaryPillGradient)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(13)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(ClipSnapTheme.cardFill(isSelected: false, isHovered: false, scheme: colorScheme))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(
+                    ClipSnapTheme.cardBorderGradient(isSelected: false, isHovered: false, scheme: colorScheme),
+                    lineWidth: 0.75
+                )
+        )
+    }
+
+    // MARK: - Footer & Helpers
+
+    private var footerBar: some View {
+        HStack {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(viewModel.isMockBackend ? ClipSnapTheme.pinAmber : ClipSnapTheme.emerald)
+                    .frame(width: 6.5, height: 6.5)
+                Text(viewModel.isMockBackend ? "Mock 演示数据模式" : "原生引擎运行中 · 纯本地零联网存储")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
             }
 
             Spacer()
 
-            if status != .granted {
-                Button("前往授权", action: action)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+            Button {
+                viewModel.resetDefaults()
+            } label: {
+                Text("恢复默认设置")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.primary.opacity(0.06))
+                    )
             }
+            .buttonStyle(.plain)
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.045))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-        )
+        .padding(.horizontal, 20)
+        .frame(height: 40)
+    }
+
+    private func rowBadge(icon: String, tint: Color) -> some View {
+        Image(systemName: icon)
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 26, height: 26)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(tint.opacity(0.13))
+            )
+            .padding(.trailing, 4)
+    }
+
+    private var cardRowDivider: some View {
+        Rectangle()
+            .fill(colorScheme == .dark ? Color.white.opacity(0.065) : Color.black.opacity(0.055))
+            .frame(height: 0.75)
+            .padding(.leading, 36)
+    }
+}
+
+private struct SettingsCard<Content: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 4)
+
+            VStack(alignment: .leading, spacing: 10) {
+                content
+            }
+            .padding(13)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(ClipSnapTheme.cardFill(isSelected: false, isHovered: false, scheme: colorScheme))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        ClipSnapTheme.cardBorderGradient(isSelected: false, isHovered: false, scheme: colorScheme),
+                        lineWidth: 0.75
+                    )
+            )
+        }
     }
 }
 
@@ -346,21 +717,24 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
             return
         }
 
+        let size = NSSize(width: 548, height: 496)
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 390),
+            contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
         win.title = "ClipSnap 偏好设置"
+        win.titlebarAppearsTransparent = true
         win.isReleasedWhenClosed = false
         win.center()
         win.delegate = self
+
         let hosting = NSHostingView(rootView: SettingsView(viewModel: viewModel))
-        hosting.frame = NSRect(x: 0, y: 0, width: 520, height: 390)
+        hosting.frame = NSRect(origin: .zero, size: size)
         hosting.autoresizingMask = [.width, .height]
         win.contentView = hosting
-        win.setContentSize(NSSize(width: 520, height: 390))
+        win.setContentSize(size)
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         self.window = win

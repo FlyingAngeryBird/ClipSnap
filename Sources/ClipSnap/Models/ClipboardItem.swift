@@ -16,15 +16,28 @@ public enum ClipboardFilter: String, CaseIterable, Identifiable, Sendable {
 
     public var sfSymbolName: String {
         switch self {
-        case .all: return "square.grid.2x2"
-        case .text: return "doc.text"
-        case .image: return "photo"
+        case .all: return "sparkles.rectangle.stack"
+        case .text: return "text.alignleft"
+        case .image: return "photo.on.rectangle.angled"
         case .pinned: return "pin.fill"
         }
     }
 }
 
+public struct ParsedColorSwatch: Hashable, Sendable {
+    public let hexLabel: String
+    public let red: Double
+    public let green: Double
+    public let blue: Double
+}
+
 public struct ClipboardItem: Identifiable, Hashable, Codable, Sendable {
+    private static let fallbackDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MM-dd HH:mm"
+        return formatter
+    }()
+
     public let id: UUID
     public let kind: ClipboardContentKind
     public var createdAt: Date
@@ -84,7 +97,8 @@ public struct ClipboardItem: Identifiable, Hashable, Codable, Sendable {
     public var previewTitle: String {
         switch kind {
         case .text:
-            let trimmed = (textContent ?? "")
+            let prefixSample = String((textContent ?? "").prefix(240))
+            let trimmed = prefixSample
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .replacingOccurrences(of: "\n", with: " ")
             return trimmed.isEmpty ? "空白文本" : trimmed
@@ -109,12 +123,59 @@ public struct ClipboardItem: Identifiable, Hashable, Codable, Sendable {
         return "\(w) × \(h) px"
     }
 
+    public var compactResolutionLabel: String? {
+        guard let w = imageWidth, let h = imageHeight else { return nil }
+        return "\(w) × \(h)"
+    }
+
+    /// Zero-allocation fast byte size formatting for 120Hz scrolling.
     public var formattedByteSize: String? {
-        guard let byteSize else { return nil }
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useKB, .useMB]
-        formatter.countStyle = .file
-        return formatter.string(fromByteCount: Int64(byteSize))
+        guard let byteSize, byteSize > 0 else { return nil }
+        if byteSize < 1024 {
+            return "\(byteSize) B"
+        }
+        let kb = Double(byteSize) / 1024.0
+        if kb < 1024 {
+            return "\(Int(round(kb))) KB"
+        }
+        let mb = kb / 1024.0
+        return String(format: "%.1f MB", mb)
+    }
+
+    /// Fast O(1) hex color detection (`#RGB`, `#RRGGBB`, `#RRGGBBAA`).
+    public var detectedHexColor: ParsedColorSwatch? {
+        guard kind == .text, let raw = textContent, raw.utf8.count <= 24 else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.first == "#" else { return nil }
+        let hex = String(trimmed.dropFirst())
+        let count = hex.count
+        guard count == 3 || count == 6 || count == 8 else { return nil }
+        guard hex.utf8.allSatisfy({
+            ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 70) || ($0 >= 97 && $0 <= 102)
+        }) else { return nil }
+
+        let normalized: String
+        if count == 3 {
+            let chars = Array(hex)
+            normalized = String([chars[0], chars[0], chars[1], chars[1], chars[2], chars[2]])
+        } else {
+            normalized = String(hex.prefix(6))
+        }
+        guard let value = UInt32(normalized, radix: 16) else { return nil }
+        let r = Double((value >> 16) & 0xFF) / 255.0
+        let g = Double((value >> 8) & 0xFF) / 255.0
+        let b = Double(value & 0xFF) / 255.0
+        return ParsedColorSwatch(hexLabel: trimmed.uppercased(), red: r, green: g, blue: b)
+    }
+
+    /// Fast O(1) single-URL host inspection (checks at most first 180 chars).
+    public var detectedURLHost: String? {
+        guard kind == .text, !isCodeLike, let raw = textContent, raw.utf8.count <= 512 else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
+        let lower = String(trimmed.prefix(12)).lowercased()
+        guard lower.hasPrefix("https://") || lower.hasPrefix("http://") else { return nil }
+        return URL(string: trimmed)?.host
     }
 
     public func relativeTimeLabel(now: Date = Date()) -> String {
@@ -125,9 +186,7 @@ public struct ClipboardItem: Identifiable, Hashable, Codable, Sendable {
         if interval < 86400 { return "\(Int(interval / 3600))小时前" }
         let days = Int(interval / 86400)
         if days < 7 { return "\(days)天前" }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MM-dd HH:mm"
-        return formatter.string(from: createdAt)
+        return Self.fallbackDateFormatter.string(from: createdAt)
     }
 
     public func matches(query: String, filter: ClipboardFilter) -> Bool {

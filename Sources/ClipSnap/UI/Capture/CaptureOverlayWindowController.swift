@@ -61,7 +61,7 @@ public final class CaptureOverlayWindowController: NSObject {
             if event.keyCode == 53 { // Esc
                 if barState.activeTool != nil {
                     barState.activeTool = nil
-                    canvas.needsDisplay = true
+                    canvas.updateToolbarLayout()
                 } else {
                     self.finish(with: .cancel)
                 }
@@ -124,7 +124,7 @@ private final class CaptureKeyableWindow: NSWindow {
     override var canBecomeMain: Bool { true }
 }
 
-// MARK: - Reactive State for Floating In-Place Annotation Bar
+// MARK: - Reactive State for Floating In-Place Annotation Dock
 
 @MainActor
 private final class InPlaceCaptureToolbarState: ObservableObject {
@@ -146,7 +146,7 @@ private final class InPlaceCaptureToolbarState: ObservableObject {
     }
 }
 
-// MARK: - Interactive Fullscreen Capture + In-Place Annotation Canvas
+// MARK: - Interactive Fullscreen Capture + In-Place Annotation Canvas (120fps CoreGraphics)
 
 @MainActor
 private final class CaptureOverlayNSView: NSView, NSTextFieldDelegate {
@@ -159,11 +159,22 @@ private final class CaptureOverlayNSView: NSView, NSTextFieldDelegate {
         case movingSelection(lastPoint: CGPoint)
         case resizingSelection(handle: ResizeHandle)
         case drawingAnnotation(startLocal: CGPoint)
+
+        var isAdjustingGeometry: Bool {
+            switch self {
+            case .creatingSelection, .movingSelection, .resizingSelection:
+                return true
+            case .none, .drawingAnnotation:
+                return false
+            }
+        }
     }
 
     private enum ResizeHandle: CaseIterable {
         case topLeft, topRight, bottomLeft, bottomRight
     }
+
+    private static let accentCGColor = NSColor(srgbRed: 0.33, green: 0.52, blue: 0.99, alpha: 1.0).cgColor
 
     private let snapshot: ScreenCaptureSnapshot
     private let baseCGImage: CGImage?
@@ -182,7 +193,7 @@ private final class CaptureOverlayNSView: NSView, NSTextFieldDelegate {
     private var redoStack: [([AnnotationElement], Int)] = []
     private var draftElement: AnnotationElement?
 
-    // Cached crop CGImage so 120fps annotation dragging does not re-crop the full Retina screen every frame
+    // Cached crop CGImage so 120fps annotation dragging never re-crops the full Retina screen
     private var cachedCropRect: CGRect?
     private var cachedCroppedCG: CGImage?
 
@@ -283,7 +294,7 @@ private final class CaptureOverlayNSView: NSView, NSTextFieldDelegate {
         onAction(.openStudio(image: croppedBase, existingElements: elements))
     }
 
-    // MARK: - Drawing
+    // MARK: - 120fps CoreGraphics Drawing
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
@@ -299,7 +310,7 @@ private final class CaptureOverlayNSView: NSView, NSTextFieldDelegate {
         }
         ctx.restoreGState()
 
-        // 2. Dim outside selection
+        // 2. Refined obsidian scrim outside selection cutout
         ctx.saveGState()
         let maskPath = CGMutablePath()
         maskPath.addRect(bounds)
@@ -307,12 +318,12 @@ private final class CaptureOverlayNSView: NSView, NSTextFieldDelegate {
             maskPath.addRect(rect)
         }
         ctx.addPath(maskPath)
-        ctx.setFillColor(NSColor.black.withAlphaComponent(0.46).cgColor)
+        ctx.setFillColor(NSColor(srgbRed: 0.04, green: 0.05, blue: 0.07, alpha: 0.48).cgColor)
         ctx.fillPath(using: .evenOdd)
         ctx.restoreGState()
 
         if let rect = selectionRect?.standardized, rect.width >= 2, rect.height >= 2 {
-            // 3. Draw committed + live draft in-place annotations clipped neatly inside selectionRect
+            // 3. Draw committed + live draft annotations clipped neatly inside selectionRect
             let croppedCG = cropSelectedCGImage(for: rect)
             ctx.saveGState()
             ctx.clip(to: rect)
@@ -337,38 +348,67 @@ private final class CaptureOverlayNSView: NSView, NSTextFieldDelegate {
             }
             ctx.restoreGState()
 
-            // 4. Crisp accent border & handles (handles shown only before entering drawing mode)
+            // 4. Subtle rule-of-thirds composition hairlines while actively framing
+            if dragMode.isAdjustingGeometry && rect.width >= 48 && rect.height >= 48 {
+                ctx.saveGState()
+                ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.20).cgColor)
+                ctx.setLineWidth(0.6)
+                for i in 1...2 {
+                    let x = rect.minX + rect.width * CGFloat(i) / 3
+                    let y = rect.minY + rect.height * CGFloat(i) / 3
+                    ctx.move(to: CGPoint(x: x, y: rect.minY))
+                    ctx.addLine(to: CGPoint(x: x, y: rect.maxY))
+                    ctx.move(to: CGPoint(x: rect.minX, y: y))
+                    ctx.addLine(to: CGPoint(x: rect.maxX, y: y))
+                }
+                ctx.strokePath()
+                ctx.restoreGState()
+            }
+
+            // 5. Dual-stroke high-contrast frame + Leica viewfinder corner L-brackets
             ctx.saveGState()
-            ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
-            ctx.setLineWidth(1.8)
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.42).cgColor)
+            ctx.setLineWidth(0.75)
+            ctx.stroke(rect.insetBy(dx: 0.5, dy: 0.5))
+
+            ctx.setStrokeColor(Self.accentCGColor)
+            ctx.setLineWidth(1.5)
             ctx.stroke(rect)
 
             if barState.activeTool == nil && elements.isEmpty {
-                for handle in ResizeHandle.allCases {
-                    let pt = point(for: handle, in: rect)
-                    let hRect = CGRect(x: pt.x - 4.5, y: pt.y - 4.5, width: 9, height: 9)
-                    ctx.setFillColor(NSColor.white.cgColor)
-                    ctx.fillEllipse(in: hRect)
-                    ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
-                    ctx.setLineWidth(1.5)
-                    ctx.strokeEllipse(in: hRect)
-                }
+                drawCornerBrackets(in: rect, ctx: ctx)
             }
             ctx.restoreGState()
 
-            // 5. Pixel dimension pill above selection
+            // 6. Sculpted Obsidian Dimension & Mode Capsule HUD
             let pxW = Int(round(rect.width * snapshot.scaleFactor))
             let pxH = Int(round(rect.height * snapshot.scaleFactor))
-            let modeHint = barState.activeTool.map { " · \($0.title)" } ?? ""
-            drawPill(
-                text: "\(pxW) × \(pxH) px\(modeHint)",
-                near: CGPoint(x: rect.minX, y: max(12, rect.minY - 30)),
+            let subtitle: String
+            if let tool = barState.activeTool {
+                subtitle = "\(tool.title) (\(tool.shortcutKey))"
+            } else if elements.isEmpty {
+                subtitle = "双击速截"
+            } else {
+                subtitle = "\(elements.count) 处标注"
+            }
+            drawHUDCapsule(
+                primary: "\(pxW) × \(pxH)",
+                secondary: subtitle,
+                near: CGPoint(x: rect.minX, y: max(12, rect.minY - 34)),
                 in: ctx
             )
         } else {
-            // Fullscreen crosshair before selection starts
+            // Dual-contrast precision crosshair before selection begins
             ctx.saveGState()
-            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.36).cgColor)
+            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.28).cgColor)
+            ctx.setLineWidth(1.5)
+            ctx.move(to: CGPoint(x: 0, y: cursorPoint.y))
+            ctx.addLine(to: CGPoint(x: bounds.width, y: cursorPoint.y))
+            ctx.move(to: CGPoint(x: cursorPoint.x, y: 0))
+            ctx.addLine(to: CGPoint(x: cursorPoint.x, y: bounds.height))
+            ctx.strokePath()
+
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.48).cgColor)
             ctx.setLineWidth(0.75)
             ctx.move(to: CGPoint(x: 0, y: cursorPoint.y))
             ctx.addLine(to: CGPoint(x: bounds.width, y: cursorPoint.y))
@@ -377,34 +417,98 @@ private final class CaptureOverlayNSView: NSView, NSTextFieldDelegate {
             ctx.strokePath()
             ctx.restoreGState()
 
-            drawPill(
-                text: "拖动框选截图 · 松手即可原地画标注 · Esc 取消",
+            let coordX = Int(round(cursorPoint.x * snapshot.scaleFactor))
+            let coordY = Int(round(cursorPoint.y * snapshot.scaleFactor))
+            drawHUDCapsule(
+                primary: "\(coordX), \(coordY)",
+                secondary: "拖拽框选 · 松手即标注 · Esc 取消",
                 near: CGPoint(
-                    x: min(bounds.width - 280, cursorPoint.x + 16),
-                    y: min(bounds.height - 40, cursorPoint.y + 18)
+                    x: min(bounds.width - 310, cursorPoint.x + 16),
+                    y: min(bounds.height - 44, cursorPoint.y + 18)
                 ),
                 in: ctx
             )
         }
     }
 
-    private func drawPill(text: String, near origin: CGPoint, in ctx: CGContext) {
-        let nsStr = text as NSString
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 11.5, weight: .medium),
-            .foregroundColor: NSColor.white
+    private func drawCornerBrackets(in rect: CGRect, ctx: CGContext) {
+        let arm = min(12, max(6, min(rect.width, rect.height) * 0.22))
+        let corners: [(CGPoint, CGFloat, CGFloat)] = [
+            (CGPoint(x: rect.minX, y: rect.minY), 1, 1),
+            (CGPoint(x: rect.maxX, y: rect.minY), -1, 1),
+            (CGPoint(x: rect.minX, y: rect.maxY), 1, -1),
+            (CGPoint(x: rect.maxX, y: rect.maxY), -1, -1)
         ]
-        let size = nsStr.size(withAttributes: attrs)
-        let pillRect = CGRect(x: origin.x, y: origin.y, width: size.width + 18, height: size.height + 10)
 
         ctx.saveGState()
-        ctx.setFillColor(NSColor.black.withAlphaComponent(0.78).cgColor)
-        let path = CGPath(roundedRect: pillRect, cornerWidth: 6, cornerHeight: 6, transform: nil)
+        ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 2.5, color: NSColor.black.withAlphaComponent(0.45).cgColor)
+        ctx.setStrokeColor(NSColor.white.cgColor)
+        ctx.setLineWidth(2.6)
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+
+        for (pt, sx, sy) in corners {
+            ctx.move(to: CGPoint(x: pt.x + sx * arm, y: pt.y))
+            ctx.addLine(to: pt)
+            ctx.addLine(to: CGPoint(x: pt.x, y: pt.y + sy * arm))
+        }
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    private func drawHUDCapsule(primary: String, secondary: String, near origin: CGPoint, in ctx: CGContext) {
+        let primaryStr = primary as NSString
+        let secondaryStr = ("  ·  " + secondary) as NSString
+
+        let primaryAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .semibold),
+            .foregroundColor: NSColor.white
+        ]
+        let secondaryAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium),
+            .foregroundColor: NSColor(white: 0.82, alpha: 1.0)
+        ]
+
+        let pSize = primaryStr.size(withAttributes: primaryAttrs)
+        let sSize = secondaryStr.size(withAttributes: secondaryAttrs)
+        let height: CGFloat = 25
+        let dotSpace: CGFloat = 14
+        let totalWidth = 12 + dotSpace + pSize.width + sSize.width + 12
+        let pillRect = CGRect(
+            x: max(10, min(bounds.width - totalWidth - 10, origin.x)),
+            y: origin.y,
+            width: totalWidth,
+            height: height
+        )
+
+        ctx.saveGState()
+        let path = CGPath(roundedRect: pillRect, cornerWidth: height / 2, cornerHeight: height / 2, transform: nil)
+        ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 6, color: NSColor.black.withAlphaComponent(0.35).cgColor)
+        ctx.setFillColor(NSColor(srgbRed: 0.07, green: 0.08, blue: 0.11, alpha: 0.86).cgColor)
         ctx.addPath(path)
         ctx.fillPath()
+
+        ctx.setShadow(offset: .zero, blur: 0, color: nil)
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.20).cgColor)
+        ctx.setLineWidth(0.75)
+        ctx.addPath(path)
+        ctx.strokePath()
+
+        // Jewel indicator dot
+        let dotRect = CGRect(x: pillRect.minX + 11, y: pillRect.midY - 3, width: 6, height: 6)
+        ctx.setFillColor(Self.accentCGColor)
+        ctx.fillEllipse(in: dotRect)
         ctx.restoreGState()
 
-        nsStr.draw(at: CGPoint(x: pillRect.minX + 9, y: pillRect.minY + 5), withAttributes: attrs)
+        let textX = pillRect.minX + 11 + dotSpace
+        primaryStr.draw(
+            at: CGPoint(x: textX, y: pillRect.midY - pSize.height / 2),
+            withAttributes: primaryAttrs
+        )
+        secondaryStr.draw(
+            at: CGPoint(x: textX + pSize.width, y: pillRect.midY - sSize.height / 2),
+            withAttributes: secondaryAttrs
+        )
     }
 
     // MARK: - Mouse Handling
@@ -429,14 +533,14 @@ private final class CaptureOverlayNSView: NSView, NSTextFieldDelegate {
         let pt = convert(event.locationInWindow, from: nil)
         cursorPoint = pt
 
-        // If an in-place annotation tool is active & click is inside selection, draw directly!
+        // If an in-place annotation tool is active & click is inside selection, draw directly
         if let activeTool = barState.activeTool, let rect = selectionRect?.standardized, rect.contains(pt) {
             let localPt = CGPoint(x: pt.x - rect.minX, y: pt.y - rect.minY)
             beginInPlaceAnnotation(tool: activeTool, at: localPt, in: rect)
             return
         }
 
-        // Double-click inside selection with no tool active -> quick finish & copy
+        // Double-click inside selection with no tool active -> quick finish & paste
         if event.clickCount == 2, barState.activeTool == nil, let rect = selectionRect, rect.contains(pt) {
             triggerFinish(autoPaste: true)
             return
@@ -657,10 +761,10 @@ private final class CaptureOverlayNSView: NSView, NSTextFieldDelegate {
         commitInlineText()
         let fontSize = barState.strokePreset.fontSize
         let viewOrigin = CGPoint(x: rect.minX + localPt.x, y: rect.minY + localPt.y)
-        let field = NSTextField(frame: CGRect(x: viewOrigin.x - 4, y: viewOrigin.y - 4, width: 210, height: max(30, fontSize + 14)))
+        let field = NSTextField(frame: CGRect(x: viewOrigin.x - 4, y: viewOrigin.y - 4, width: 220, height: max(30, fontSize + 14)))
         field.font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
         field.textColor = barState.selectedColor.nsColor
-        field.backgroundColor = NSColor.black.withAlphaComponent(0.72)
+        field.backgroundColor = NSColor(srgbRed: 0.08, green: 0.09, blue: 0.12, alpha: 0.80)
         field.drawsBackground = true
         field.isBordered = true
         field.focusRingType = .none
@@ -705,7 +809,7 @@ private final class CaptureOverlayNSView: NSView, NSTextFieldDelegate {
         return false
     }
 
-    // MARK: - Selection Geometry & Floating Glass Toolbar
+    // MARK: - Selection Geometry & Floating Glass Dock
 
     private func point(for handle: ResizeHandle, in rect: CGRect) -> CGPoint {
         switch handle {
@@ -719,7 +823,7 @@ private final class CaptureOverlayNSView: NSView, NSTextFieldDelegate {
     private func hitHandle(at pt: CGPoint, in rect: CGRect) -> ResizeHandle? {
         for handle in ResizeHandle.allCases {
             let hp = point(for: handle, in: rect)
-            if hypot(pt.x - hp.x, pt.y - hp.y) <= 12 {
+            if hypot(pt.x - hp.x, pt.y - hp.y) <= 13 {
                 return handle
             }
         }
@@ -760,12 +864,12 @@ private final class CaptureOverlayNSView: NSView, NSTextFieldDelegate {
         host.layoutSubtreeIfNeeded()
         let fitting = host.fittingSize
         let x = max(12, min(bounds.width - fitting.width - 12, rect.maxX - fitting.width))
-        let preferredY = rect.maxY + 10
+        let preferredY = rect.maxY + 11
         let y: CGFloat
         if preferredY + fitting.height + 12 <= bounds.height {
             y = preferredY
-        } else if rect.minY - fitting.height - 10 >= 12 {
-            y = rect.minY - fitting.height - 10
+        } else if rect.minY - fitting.height - 11 >= 12 {
+            y = rect.minY - fitting.height - 11
         } else {
             y = max(12, bounds.height - fitting.height - 16)
         }
@@ -816,9 +920,10 @@ private final class CaptureOverlayNSView: NSView, NSTextFieldDelegate {
     }
 }
 
-// MARK: - Floating Glass In-Place Annotation Bar (Snipaste / WeChat Style)
+// MARK: - Sculpted Floating Glass In-Place Annotation Dock
 
 private struct InPlaceCaptureToolbarView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var state: InPlaceCaptureToolbarState
     let onLayoutNeedsUpdate: () -> Void
     let onUndo: () -> Void
@@ -828,130 +933,158 @@ private struct InPlaceCaptureToolbarView: View {
     let onCancel: () -> Void
     let onFinish: () -> Void
 
-    private let quickTools: [AnnotationTool] = [
-        .rectangle, .ellipse, .arrow, .pen, .highlighter, .badge, .symbol, .text, .mosaic
-    ]
+    private let shapeTools: [AnnotationTool] = [.rectangle, .ellipse, .arrow]
+    private let freehandTools: [AnnotationTool] = [.pen, .highlighter]
+    private let markTools: [AnnotationTool] = [.badge, .symbol, .text, .mosaic]
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            // Primary Floating Action & Tool Bar
+        let accent = ClipSnapTheme.accent(for: colorScheme)
+
+        VStack(alignment: .trailing, spacing: 7) {
+            // Primary Floating Dock
             HStack(spacing: 4) {
-                ForEach(quickTools) { tool in
-                    let active = state.activeTool == tool
-                    Button {
-                        state.toggleTool(tool)
-                        onLayoutNeedsUpdate()
-                    } label: {
-                        Image(systemName: tool.sfSymbolName)
-                            .font(.system(size: 13, weight: active ? .bold : .medium))
-                            .foregroundStyle(active ? Color.white : Color.primary)
-                            .frame(width: 28, height: 28)
-                            .background(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(active ? Color.accentColor : Color.clear)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .help("\(tool.title) (\(tool.shortcutKey))")
+                toolCluster(shapeTools)
+                dockDivider
+                toolCluster(freehandTools)
+                dockDivider
+                toolCluster(markTools)
+                dockDivider
+
+                HStack(spacing: 2) {
+                    CaptureDockUtilityButton(symbol: "arrow.uturn.backward", enabled: state.canUndo, help: "撤销 (⌘Z)", action: onUndo)
+                    CaptureDockUtilityButton(symbol: "arrow.uturn.forward", enabled: state.canRedo, help: "重做 (⇧⌘Z)", action: onRedo)
+                    CaptureDockUtilityButton(symbol: "arrow.up.left.and.arrow.down.right", enabled: true, help: "打开独立大画板（支持二次拖动与裁剪）", action: onOpenStudio)
+                    CaptureDockUtilityButton(symbol: "square.and.arrow.down", enabled: true, help: "保存 PNG 文件 (⌘S)", action: onSavePNG)
                 }
 
-                Divider().frame(height: 18).padding(.horizontal, 2)
-
-                barUtility("arrow.uturn.backward", enabled: state.canUndo, help: "撤销 (⌘Z)", action: onUndo)
-                barUtility("arrow.uturn.forward", enabled: state.canRedo, help: "重做 (⇧⌘Z)", action: onRedo)
-                barUtility("arrow.up.left.and.arrow.down.right", enabled: true, help: "展开大画布（支持裁剪/缩放）", action: onOpenStudio)
-                barUtility("square.and.arrow.down", enabled: true, help: "保存 PNG (⌘S)", action: onSavePNG)
-
-                Divider().frame(height: 18).padding(.horizontal, 2)
+                dockDivider
 
                 Button(action: onCancel) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11.5, weight: .bold))
+                        .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
+                        .frame(width: 27, height: 27)
                         .background(Circle().fill(Color.primary.opacity(0.08)))
                 }
                 .buttonStyle(.plain)
-                .help("取消 (Esc)")
+                .help("取消截图 (Esc)")
 
                 Button(action: onFinish) {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 4.5) {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 11.5, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                         Text("完成")
                             .font(.system(size: 12, weight: .semibold))
+                        Text("↵")
+                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .opacity(0.85)
                     }
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 12)
+                    .frame(height: 28)
                     .background(
-                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                            .fill(Color.accentColor)
+                        Capsule()
+                            .fill(ClipSnapTheme.primaryPillGradient)
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.6)
                     )
                 }
                 .buttonStyle(.plain)
-                .help("完成标注并写入剪贴板 (↵)")
+                .help("完成标注并写入剪贴板粘贴 (↵)")
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 9)
             .padding(.vertical, 6)
             .background(
-                VisualEffectBackground(material: .hudWindow, blendingMode: .withinWindow)
-                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                ZStack {
+                    VisualEffectBackground(material: .popover, blendingMode: .withinWindow)
+                    ClipSnapTheme.windowVeil(for: colorScheme)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75)
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(ClipSnapTheme.panelRimGradient(for: colorScheme), lineWidth: 0.85)
             )
-            .shadow(color: Color.black.opacity(0.32), radius: 12, y: 4)
+            .shadow(color: Color.black.opacity(0.28), radius: 14, y: 5)
 
-            // Secondary Contextual Mini-Strip (only shown when a tool is active)
+            // Secondary Contextual Inspector Strip
             if let tool = state.activeTool {
                 HStack(spacing: 10) {
+                    HStack(spacing: 5) {
+                        Image(systemName: tool.sfSymbolName)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(accent)
+                        Text(tool.title)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.primary)
+                    }
+
+                    dockDivider
+
                     if tool.supportsColorPicker {
                         HStack(spacing: 5) {
                             ForEach(AnnotationColor.presets) { preset in
+                                let isSelected = state.selectedColor == preset
                                 Button {
                                     state.selectedColor = preset
                                 } label: {
                                     Circle()
                                         .fill(preset.swiftUIColor)
                                         .frame(width: 15, height: 15)
+                                        .overlay(
+                                            Circle()
+                                                .strokeBorder(Color.primary.opacity(0.22), lineWidth: 0.6)
+                                        )
                                         .padding(2)
                                         .overlay(
-                                            Circle().strokeBorder(
-                                                state.selectedColor == preset ? Color.accentColor : Color.primary.opacity(0.2),
-                                                lineWidth: state.selectedColor == preset ? 1.8 : 0.6
-                                            )
+                                            Circle()
+                                                .strokeBorder(isSelected ? accent : Color.clear, lineWidth: 1.7)
                                         )
                                 }
                                 .buttonStyle(.plain)
+                                .help(preset.name)
                             }
                         }
                     }
 
                     if tool.supportsStrokeWidth {
-                        HStack(spacing: 3) {
+                        HStack(spacing: 2) {
                             ForEach(AnnotationStrokePreset.allCases) { preset in
+                                let active = state.strokePreset == preset
                                 Button {
                                     state.strokePreset = preset
                                 } label: {
-                                    Text(preset.rawValue)
-                                        .font(.system(size: 10.5, weight: state.strokePreset == preset ? .bold : .regular))
-                                        .foregroundStyle(state.strokePreset == preset ? Color.accentColor : Color.secondary)
-                                        .frame(width: 22, height: 20)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 5)
-                                                .fill(state.strokePreset == preset ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.06))
-                                        )
+                                    HStack(spacing: 4) {
+                                        Circle()
+                                            .fill(active ? accent : Color.secondary.opacity(0.7))
+                                            .frame(width: dotDiameter(for: preset), height: dotDiameter(for: preset))
+                                        Text(preset.rawValue)
+                                            .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                                            .foregroundStyle(active ? accent : Color.secondary)
+                                    }
+                                    .padding(.horizontal, 7)
+                                    .frame(height: 22)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .fill(active ? accent.opacity(0.15) : Color.clear)
+                                    )
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
+                        .padding(2)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(ClipSnapTheme.recessedTrackFill(for: colorScheme))
+                        )
                     }
 
                     if tool == .symbol {
                         HStack(spacing: 3) {
                             ForEach(AnnotationStampSymbol.allCases) { stamp in
+                                let active = state.selectedStamp == stamp
                                 Button {
                                     state.selectedStamp = stamp
                                 } label: {
@@ -959,8 +1092,12 @@ private struct InPlaceCaptureToolbarView: View {
                                         .font(.system(size: 13))
                                         .frame(width: 24, height: 22)
                                         .background(
-                                            RoundedRectangle(cornerRadius: 5)
-                                                .fill(state.selectedStamp == stamp ? Color.accentColor.opacity(0.22) : Color.clear)
+                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                .fill(active ? accent.opacity(0.20) : Color.clear)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                .strokeBorder(active ? accent.opacity(0.5) : Color.clear, lineWidth: 0.75)
                                         )
                                 }
                                 .buttonStyle(.plain)
@@ -969,45 +1106,152 @@ private struct InPlaceCaptureToolbarView: View {
                     }
 
                     if tool == .mosaic {
-                        Picker("", selection: $state.mosaicStyle) {
+                        HStack(spacing: 2) {
                             ForEach(MosaicStyle.allCases) { style in
-                                Text(style.rawValue).tag(style)
+                                let active = state.mosaicStyle == style
+                                Button {
+                                    state.mosaicStyle = style
+                                } label: {
+                                    Text(style.rawValue)
+                                        .font(.system(size: 11, weight: active ? .semibold : .medium))
+                                        .foregroundStyle(active ? accent : Color.secondary)
+                                        .padding(.horizontal, 9)
+                                        .frame(height: 22)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                .fill(active ? accent.opacity(0.16) : Color.clear)
+                                        )
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
-                        .pickerStyle(.segmented)
-                        .frame(width: 138)
+                        .padding(2)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(ClipSnapTheme.recessedTrackFill(for: colorScheme))
+                        )
                     }
 
                     if tool == .badge {
-                        Text("下一个序号：\(state.nextBadgeNumber)")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            Text("当前 #\(state.nextBadgeNumber)")
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                            if state.nextBadgeNumber > 1 {
+                                Button {
+                                    state.nextBadgeNumber = 1
+                                } label: {
+                                    Text("归 1")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundStyle(accent)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Capsule().fill(accent.opacity(0.14)))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
                     }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
                 .background(
-                    VisualEffectBackground(material: .popover, blendingMode: .withinWindow)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    ZStack {
+                        VisualEffectBackground(material: .popover, blendingMode: .withinWindow)
+                        ClipSnapTheme.windowVeil(for: colorScheme)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.6)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(ClipSnapTheme.panelRimGradient(for: colorScheme), lineWidth: 0.75)
                 )
-                .shadow(color: Color.black.opacity(0.24), radius: 8, y: 3)
+                .shadow(color: Color.black.opacity(0.22), radius: 10, y: 4)
             }
         }
     }
 
-    private func barUtility(_ symbol: String, enabled: Bool, help: String, action: @escaping () -> Void) -> some View {
+    private func toolCluster(_ tools: [AnnotationTool]) -> some View {
+        HStack(spacing: 2) {
+            ForEach(tools) { tool in
+                CaptureDockToolButton(
+                    tool: tool,
+                    isActive: state.activeTool == tool
+                ) {
+                    state.toggleTool(tool)
+                    onLayoutNeedsUpdate()
+                }
+            }
+        }
+    }
+
+    private var dockDivider: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.12))
+            .frame(width: 0.75, height: 16)
+            .padding(.horizontal, 3)
+    }
+
+    private func dotDiameter(for preset: AnnotationStrokePreset) -> CGFloat {
+        switch preset {
+        case .thin: return 3.5
+        case .medium: return 5.5
+        case .thick: return 8.0
+        }
+    }
+}
+
+private struct CaptureDockToolButton: View {
+    let tool: AnnotationTool
+    let isActive: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: tool.sfSymbolName)
+                .font(.system(size: 13, weight: isActive ? .semibold : .medium))
+                .foregroundStyle(isActive ? Color.white : (isHovered ? Color.primary : Color.primary.opacity(0.86)))
+                .frame(width: 28, height: 28)
+                .background {
+                    if isActive {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(ClipSnapTheme.primaryPillGradient)
+                    } else if isHovered {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color.primary.opacity(0.08))
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help("\(tool.title) (\(tool.shortcutKey))")
+    }
+}
+
+private struct CaptureDockUtilityButton: View {
+    let symbol: String
+    let enabled: Bool
+    let help: String
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.35))
-                .frame(width: 26, height: 26)
+                .foregroundStyle(enabled ? Color.primary.opacity(0.88) : Color.secondary.opacity(0.32))
+                .frame(width: 27, height: 27)
+                .background(
+                    RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                        .fill((enabled && isHovered) ? Color.primary.opacity(0.08) : Color.clear)
+                )
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+        .onHover { isHovered = $0 }
         .help(help)
     }
 }

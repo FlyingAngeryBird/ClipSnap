@@ -33,34 +33,34 @@ public final class AnnotationEditorWindowController: NSObject, NSWindowDelegate 
         }
         self.viewModel = vm
 
-        // Compute ideal window frame keeping image crisp while fitting within 82% of active screen
         let screenFrame = (NSScreen.screenAtMouseLocation() ?? NSScreen.main)?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let chromeHeight: CGFloat = 154
-        let chromeWidth: CGFloat = 64
-        let maxW = screenFrame.width * 0.84
-        let maxH = screenFrame.height * 0.84
+        let chromeHeight: CGFloat = 160
+        let chromeWidth: CGFloat = 72
+        let maxW = screenFrame.width * 0.85
+        let maxH = screenFrame.height * 0.85
 
         let fitScaleW = (maxW - chromeWidth) / max(1, image.size.width)
         let fitScaleH = (maxH - chromeHeight) / max(1, image.size.height)
         let autoZoom = min(1.0, min(fitScaleW, fitScaleH))
         vm.zoomScale = max(0.35, (autoZoom * 100).rounded() / 100)
 
-        let winW = max(840, min(maxW, image.size.width * vm.zoomScale + chromeWidth))
-        let winH = max(580, min(maxH, image.size.height * vm.zoomScale + chromeHeight))
+        let winW = max(860, min(maxW, image.size.width * vm.zoomScale + chromeWidth))
+        let winH = max(590, min(maxH, image.size.height * vm.zoomScale + chromeHeight))
         let origin = NSPoint(x: screenFrame.midX - winW / 2, y: screenFrame.midY - winH / 2)
 
         let win = NSWindow(
             contentRect: NSRect(origin: origin, size: NSSize(width: winW, height: winH)),
-            styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
+            styleMask: [.titled, .closable, .resizable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
-        win.title = "ClipSnap 标注编辑"
-        win.titlebarAppearsTransparent = false
+        win.title = "ClipSnap 矢量标注画板"
+        win.titlebarAppearsTransparent = true
         win.isReleasedWhenClosed = false
-        win.minSize = NSSize(width: 820, height: 580)
+        win.minSize = NSSize(width: 840, height: 580)
         win.delegate = self
+
         let hosting = NSHostingView(rootView: AnnotationEditorView(viewModel: vm))
         hosting.frame = NSRect(origin: .zero, size: NSSize(width: winW, height: winH))
         hosting.autoresizingMask = [.width, .height]
@@ -105,7 +105,6 @@ public final class AnnotationEditorWindowController: NSObject, NSWindowDelegate 
 
     private func handleKey(_ event: NSEvent) -> Bool {
         guard let vm = viewModel else { return false }
-        // Do not hijack keystrokes while user is typing inline text annotation
         if vm.isEditingInlineText {
             return false
         }

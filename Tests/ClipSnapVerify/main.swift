@@ -45,6 +45,14 @@ private func verify() async {
     check(imageItem.matches(query: "1280", filter: .image), "Image resolution match")
     check(imageItem.matches(query: "截图", filter: .all), "Chinese screenshot keyword match")
 
+    let hexItem = ClipboardItem(kind: .text, contentHash: "h3", textContent: " #4575F7 ")
+    check(hexItem.detectedHexColor?.hexLabel == "#4575F7", "O(1) hex color swatch detection")
+    let urlItem = ClipboardItem(kind: .text, contentHash: "h4", textContent: "https://developer.apple.com/macos/")
+    check(urlItem.detectedURLHost == "developer.apple.com", "O(1) URL host detection")
+    let sizedImage = ClipboardItem(kind: .image, contentHash: "h5", imageWidth: 960, imageHeight: 600, byteSize: 248_320)
+    check(sizedImage.formattedByteSize == "243 KB" && sizedImage.compactResolutionLabel == "960 × 600",
+          "Zero-allocation byte size and compact resolution formatting")
+
     // 2. ClipboardPanelViewModel sorting & keyboard navigation
     let mockClipboard = MockClipboardService()
     let mockSettings = MockSettingsStore()

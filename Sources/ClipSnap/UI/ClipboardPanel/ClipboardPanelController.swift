@@ -18,7 +18,7 @@ public final class ClipboardPanelController: NSObject, NSWindowDelegate {
     private var lastShownAt: Date = .distantPast
     private var memoryReleaseWorkItem: DispatchWorkItem?
 
-    private let panelSize = NSSize(width: 404, height: 590)
+    private let panelSize = NSSize(width: 418, height: 612)
 
     public init(viewModel: ClipboardPanelViewModel) {
         self.viewModel = viewModel
@@ -117,7 +117,6 @@ public final class ClipboardPanelController: NSObject, NSWindowDelegate {
         let screen = NSScreen.screenAtMouseLocation() ?? NSScreen.main
         let frame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         let size = panel.frame.size
-        // Position neatly near cursor horizontally (clamped nicely inside screen) or centered if near edges
         let mouse = NSEvent.mouseLocation
         let desiredX = mouse.x - size.width / 2
         let clampedX = max(frame.minX + 20, min(frame.maxX - size.width - 20, desiredX))

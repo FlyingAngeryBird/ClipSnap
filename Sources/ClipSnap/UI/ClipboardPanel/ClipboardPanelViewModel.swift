@@ -5,20 +5,33 @@ import Foundation
 @MainActor
 public final class ClipboardPanelViewModel: ObservableObject {
     @Published public var searchQuery: String = "" {
-        didSet { reconcileSelection() }
+        didSet {
+            if oldValue != searchQuery {
+                rebuildFilteredItems()
+            }
+        }
     }
     @Published public var selectedFilter: ClipboardFilter = .all {
-        didSet { reconcileSelection() }
+        didSet {
+            if oldValue != selectedFilter {
+                rebuildFilteredItems()
+            }
+        }
     }
     @Published public var items: [ClipboardItem] = [] {
-        didSet { reconcileSelection() }
+        didSet {
+            rebuildCounts()
+            rebuildFilteredItems()
+        }
     }
+    @Published public private(set) var filteredItems: [ClipboardItem] = []
     @Published public var selectedItemID: UUID?
     @Published public var autoPasteEnabled: Bool = true
     @Published public var isPanelPinned: Bool = false
     @Published public var quickLookItemID: UUID?
     @Published public private(set) var presentationTimestamp: Date = Date()
 
+    private var cachedCounts: [ClipboardFilter: Int] = [:]
     private let clipboardService: ClipboardServiceProtocol
     private let settingsStore: SettingsStoreProtocol
     private var cancellables = Set<AnyCancellable>()
@@ -43,6 +56,9 @@ public final class ClipboardPanelViewModel: ObservableObject {
         self.items = clipboardService.currentItems
         self.autoPasteEnabled = settingsStore.settings.autoPasteEnabled
 
+        rebuildCounts()
+        rebuildFilteredItems()
+
         clipboardService.itemsPublisher
             .receive(on: RunLoop.main)
             .sink { [weak self] newItems in
@@ -56,18 +72,6 @@ public final class ClipboardPanelViewModel: ObservableObject {
                 self?.autoPasteEnabled = settings.autoPasteEnabled
             }
             .store(in: &cancellables)
-
-        reconcileSelection()
-    }
-
-    public var filteredItems: [ClipboardItem] {
-        let matched = items.filter { $0.matches(query: searchQuery, filter: selectedFilter) }
-        return matched.sorted { lhs, rhs in
-            if lhs.isPinned != rhs.isPinned {
-                return lhs.isPinned && !rhs.isPinned
-            }
-            return lhs.createdAt > rhs.createdAt
-        }
     }
 
     public var selectedItem: ClipboardItem? {
@@ -81,12 +85,7 @@ public final class ClipboardPanelViewModel: ObservableObject {
     }
 
     public func count(for filter: ClipboardFilter) -> Int {
-        switch filter {
-        case .all: return items.count
-        case .text: return items.filter { $0.kind == .text }.count
-        case .image: return items.filter { $0.kind == .image }.count
-        case .pinned: return items.filter(\.isPinned).count
-        }
+        cachedCounts[filter] ?? 0
     }
 
     public func thumbnail(for item: ClipboardItem) -> NSImage? {
@@ -105,10 +104,13 @@ public final class ClipboardPanelViewModel: ObservableObject {
 
     public func clearPreviewCache() {
         thumbnailCache.removeAllObjects()
+        AppIconCache.shared.clear()
     }
 
     public func prepareForPresentation() {
-        searchQuery = ""
+        if !searchQuery.isEmpty {
+            searchQuery = ""
+        }
         quickLookItemID = nil
         presentationTimestamp = Date()
         reconcileSelection()
@@ -254,6 +256,36 @@ public final class ClipboardPanelViewModel: ObservableObject {
     public func closePanel() {
         quickLookItemID = nil
         onRequestClose?()
+    }
+
+    // MARK: - Single-Pass O(N) Derived State Caching
+
+    private func rebuildCounts() {
+        var textCount = 0
+        var imageCount = 0
+        var pinnedCount = 0
+        for item in items {
+            if item.kind == .text { textCount += 1 }
+            else if item.kind == .image { imageCount += 1 }
+            if item.isPinned { pinnedCount += 1 }
+        }
+        cachedCounts = [
+            .all: items.count,
+            .text: textCount,
+            .image: imageCount,
+            .pinned: pinnedCount
+        ]
+    }
+
+    private func rebuildFilteredItems() {
+        let matched = items.filter { $0.matches(query: searchQuery, filter: selectedFilter) }
+        filteredItems = matched.sorted { lhs, rhs in
+            if lhs.isPinned != rhs.isPinned {
+                return lhs.isPinned && !rhs.isPinned
+            }
+            return lhs.createdAt > rhs.createdAt
+        }
+        reconcileSelection()
     }
 
     private func reconcileSelection() {
