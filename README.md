@@ -1,136 +1,112 @@
-<div align="center">
+<img src="Resources/AppIcon-1024.png" width="88" height="88" alt="ClipSnap" />
 
-<img src="Resources/AppIcon-1024.png" width="128" height="128" alt="ClipSnap App Icon" />
+# ClipSnap · Mac 剪贴板历史与截图标注
 
-# ClipSnap — 最好用的 Mac 粘贴板
+刚复制的链接被下一段文字覆盖了？按 **⌥V** 找回来。想在截图上画箭头、打码再发出去？按 **⌥A**，框选后就能标注。
 
-**极致轻量的 macOS 原生剪贴板历史管理 + 区域截图 + 原地矢量标注工具**
+**[下载 Mac 版 v0.2.0（DMG）](https://github.com/FlyingAngeryBird/ClipSnap/releases/download/v0.2.0/ClipSnap-0.2.0-macOS.dmg)**　·　**[复制指令，让 AI 帮我安装](#agent-install)**　·　[查看最新版本](https://github.com/FlyingAngeryBird/ClipSnap/releases/latest)　·　[反馈问题](https://github.com/FlyingAngeryBird/ClipSnap/issues)
 
-[![Platform](https://img.shields.io/badge/macOS-14.0%2B-000000?logo=apple&logoColor=white)](https://www.apple.com/macos/)
-[![Architecture](https://img.shields.io/badge/Arch-Apple%20Silicon%20%26%20Intel-blue)](#一安装方式)
-[![Tech](https://img.shields.io/badge/Swift-AppKit%20%2B%20SwiftUI-F05138?logo=swift&logoColor=white)](#四技术架构)
-[![Size](https://img.shields.io/badge/DMG-2.7%20MB-2ea44f)](#一安装方式)
-[![License](https://img.shields.io/badge/License-MIT-brightgreen)](LICENSE)
+macOS 14 或更高版本 · Apple 芯片和 Intel Mac 共用一个安装包 · 免费开源 · 历史记录保存在本机
 
-*零 Electron · 零 WebView · 零云端上传 · 开箱即用*
+> **下载前请留意**　v0.2.0 使用临时签名，未经过 Apple 公证。首次打开时，macOS 可能提示无法验证开发者。请先确认下载来源，详见下方的首次打开说明。
 
-</div>
+## 安装
 
----
+### 方式一 · 自己安装
 
-## 为什么做 ClipSnap？
+1. 点击上方的 **下载 Mac 版**，双击下载的 `ClipSnap-0.2.0-macOS.dmg`。
+2. 把 **ClipSnap** 拖到旁边的 **Applications（应用程序）** 文件夹。
+3. 在「应用程序」中打开 **ClipSnap**。看到剪贴板浮窗或屏幕顶部菜单栏的小鸟图标，就说明它正在运行。
 
-macOS 自带的剪贴板只能记住最后一条复制内容；而市面上的第三方工具，要么基于 Electron 动辄占几百 MB 内存，要么收费昂贵，要么只有纯文本历史、截完图还得再开别的软件画箭头和打码。
+<a name="agent-install"></a>
 
-**ClipSnap** 的目标很简单：**做一款功能丰富但极致轻量、拿到手就能顺手用到老的 Mac 粘贴板**——把「剪贴板历史」「区域截图」「截图标注」「一键回贴」真正打通成一条丝滑的本地工作流。
+### 方式二 · 让 AI 帮你安装
 
----
+如果你正在使用 Codex 或其他能联网、能操作这台 Mac 的 AI 助手，点击下方代码块右上角的复制按钮，把整段话发给它即可。无需自己输入终端命令。
 
-## 核心能力与优势特点
-
-### 1. 极致轻量，纯原生构建
-- **100% 原生 Swift + AppKit + SwiftUI + CoreGraphics + ScreenCaptureKit**，没有任何 Electron / WebView 壳子，零重型第三方依赖。
-- **双架构通用安装包仅约 2.7 MB**，同时原生支持 Apple Silicon（M 系列芯片）与 Intel Mac。
-- **闲置内存回收**：剪贴板浮窗关闭后自动释放视图与缩略图缓存，常驻菜单栏几乎零存在感。
-
-### 2. 全能剪贴板历史（文字 / 代码 / 图片 / 文件）
-- **自动无感留档**：复制过的文本、代码片段、截图、图片、访达文件路径自动持久化到本地 SQLite 数据库，重启电脑历史不丢失。
-- **高效检索与分类**：支持即时关键词搜索，按 `全部` / `文字` / `图片` / `文件` / `置顶` 一键筛选；`图片` 视图自动切换为双列瀑布流截图墙。
-- **隐私自动避让**：纯本地运行、绝不联网上传；支持对密码管理器或敏感内容的避让机制。
-- **极速单击回贴**：`⌥V` 随时呼出 `418×612` 琉璃微光毛玻璃浮窗，**鼠标单击**、按 `Enter` 或按 `⌘1–9` 立刻回贴到微信、飞书、文档、终端或浏览器光标处。
-- **智能内容语义识别**：真实展示来源应用图标，自动识别 `#HEX` 色值并渲染实时色块、提取链接主域名、高亮代码块与文件图标。
-- **空格大图预览 & 固定置顶**：选中任意卡片按 `Space` 弹出高清预览；支持将浮窗固定在屏幕最前，方便连续对照粘贴。
-
-### 3. 区域截图 + 原地毛玻璃标注（标完直接发）
-- 按 `⌥A` 启动全屏区域框选截图，松手瞬间就在选区下方弹出**原地毛玻璃标注工具条**，不用切换窗口：
-  - **9 大高频标注工具**：矩形框、椭圆、箭头、自由画笔、荧光笔、自动递增序号圆标（`① ② ③`）、常用符号贴纸、行内文字输入、真实像素化/高斯模糊马赛克。
-  - **随时撤销 / 重做**：矢量绘制可无损回退，标完一键写入剪贴板或直接粘贴发送，也支持一键保存高清 PNG。
-
-### 4. 独立 12 工具专业矢量标注画板
-- 在剪贴板历史里选中任意旧截图按 `E`，或在原地截图工具条点 `⤢` 弹出独立编辑器：
-  - 新增**选中与拖拽二次编辑**、直线、三分法构图裁剪、画布缩放与 Retina 高清合成导出。
-  - 以前截过的任何图，随时翻出来补个箭头、打个马赛克、重新发给同事。
-
----
-
-## 一、安装方式
-
-### 方式一：直接下载 DMG 安装包（推荐，普通用户开箱即用）
-
-1. 前往本仓库右侧的 **[Releases](../../releases)** 页面，下载最新的 `ClipSnap-x.x.x-macOS.dmg`。
-2. 双击打开 `.dmg`，将 **ClipSnap** 拖入旁边的 **Applications（应用程序）** 文件夹。
-3. **首次打开放行说明**（因本项目为免费开源个人构建，未购买苹果付费企业公证，首次从浏览器下载打开会被 macOS Gatekeeper 拦截，任选以下一种放行一次即可，之后永不再提示）：
-   - **最快方式（终端一行命令）**：打开「终端」，执行：
-     ```bash
-     xattr -cr /Applications/ClipSnap.app
-     ```
-     执行完直接双击「应用程序」里的 **ClipSnap** 即可启动。
-   - **纯图形界面方式**：先双击一次 ClipSnap 看到拦截提示后点「完成」→ 打开「系统设置 → 隐私与安全性」→ 滑到页面最底部点击「仍要打开」并输入开机密码。
-
-### 方式二：从源码一键编译（开发者，无需安装 Xcode）
-
-仅需 macOS 14.0+ 及 Apple Command Line Tools（Swift 6+），**不需要下载几十 GB 的 Xcode**：
-
-```bash
-# 1. 克隆仓库
-git clone <你的仓库地址>
-cd ClipSnap
-
-# 2. 运行自动化验证套件（54 项核心逻辑与渲染自检，零外部测试依赖）
-swift run ClipSnapVerify
-
-# 3. 编译原生 Release .app 到本地 build/ClipSnap.app
-chmod +x scripts/build-app.sh scripts/package-dmg.sh
-./scripts/build-app.sh
-
-# 4. 确认体验无误后，一键安装到 /Applications/ClipSnap.app
-./scripts/build-app.sh --install
-
-# （可选）打包 Apple Silicon + Intel 双架构通用 .dmg 分发镜像
-./scripts/package-dmg.sh
+```text
+请帮我在这台 Mac 上安装 ClipSnap v0.2.0。先检查系统是否为 macOS 14 或更高版本。
+如果已经安装，请告诉我现有版本，先不要覆盖。
+只从以下项目发布地址下载 DMG，保留 macOS 的下载安全标记。
+https://github.com/FlyingAngeryBird/ClipSnap/releases/download/v0.2.0/ClipSnap-0.2.0-macOS.dmg
+请核对文件的 SHA-256，预期值为
+e372879ee1e1c118d2c8683ebc13b662ff0501c0b38ee5310764b07838bb5c42
+如果无法校验或结果不一致，请停止。校验通过后，将 ClipSnap.app 复制到“应用程序”，
+核对版本并推出安装镜像。遇到系统安全提示或需要授权时请停下，让我本人确认。
+请勿绕过安全检查。安装完成后，告诉我如何首次打开并用 Option + V 找回上一条复制的文字。
 ```
 
-> **开发者权限小贴士**：在 macOS 15+ 上，如果你需要频繁修改源码并重新编译，建议在「钥匙串访问 → 证书助理 → 创建证书」中创建一个名为 `ClipSnap CodeSign` 的本地自签名「代码签名」证书。`scripts/build-app.sh` 会自动识别并使用该证书签名，避免每次重编译后系统重置「辅助功能」与「屏幕录制」权限。
+AI 助手需要在本机具备相应操作权限。首次打开和系统授权由你本人确认。只想查看历史、手动粘贴时，可以暂不开启「辅助功能」和「屏幕录制」。
 
----
+### 首次打开
 
-## 二、首次使用与系统权限配置
+如果系统提示无法验证开发者，请先核实文件来自[本项目的发布页](https://github.com/FlyingAngeryBird/ClipSnap/releases/tag/v0.2.0)。只有在确认来源可信并了解风险后，才考虑按 [Apple 官方说明](https://support.apple.com/zh-cn/102445) 在「系统设置 → 隐私与安全性」中选择「仍要打开」。
 
-启动后，屏幕顶部菜单栏会出现一只极简小鸟图标：
-- **左键点击**：呼出 / 收起剪贴板历史浮窗
-- **右键点击**：打开快捷菜单（区域截图、偏好设置、退出）
+如果提示应用已损坏或将损害电脑，请停止打开并[报告问题](https://github.com/FlyingAngeryBird/ClipSnap/issues)。
 
-为了启用完整的「单击自动粘贴」与「区域截图」能力，请点击浮窗右上角齿轮图标 → **系统权限**：
+## 第一次试用，找回上一条复制的文字
 
-| 权限项 | 用途说明 | 隐私承诺 |
-| :--- | :--- | :--- |
-| **辅助功能** | 选中历史卡片或完成截图标注后，自动把内容直接粘贴到你刚才的光标处 | 仅在触发粘贴时发送标准 `⌘V` 事件 |
-| **屏幕录制** | 按下 `⌥A` 时截取你框选的屏幕区域 | 仅在主动截图瞬间抓屏，后台绝不静默录屏 |
+1. 在备忘录写下「苹果」和「橙子」，先复制「苹果」，再复制「橙子」。
+2. 把光标放到空白行，按 **Option + V（⌥V）**，选择「苹果」。
+3. 如果文字没有自动出现，按 **Command + V（⌘V）**。看到「苹果」就成功了。
 
-> 开启「屏幕录制」开关后，点击界面上的 **「重启生效」** 即可立刻使用截图。
+仅查看历史、选中记录并手动粘贴，可以先跳过下面两项授权。
 
----
+## 按需开启自动粘贴和截图
 
-## 三、快捷键速查表
+打开浮窗，点击齿轮进入「系统权限」。
 
-| 场景 | 快捷键 | 功能说明 |
-| :--- | :--- | :--- |
-| **全局** | `⌥ V` | 呼出 / 收起剪贴板历史浮窗（可在设置中自定义） |
-| **全局** | `⌥ A` | 启动区域截图 + 原地标注（可在设置中自定义） |
-| **剪贴板浮窗** | `单击` / `Enter` | 立即粘贴当前条目到原窗口 |
-| **剪贴板浮窗** | `⌘ 1` ~ `⌘ 9` | 极速粘贴第 1 ~ 9 条记录 |
-| **剪贴板浮窗** | `↑` / `↓` | 上下选择历史条目 |
-| **剪贴板浮窗** | `Space` | 空格键高清大图 / 长文本快速预览 |
-| **剪贴板浮窗** | `E` | 用独立标注画板二次编辑选中的图片 |
-| **剪贴板浮窗** | `⌘ P` | 置顶 / 取消置顶当前条目 |
-| **剪贴板浮窗** | `⌘ ⌫` | 删除当前条目 |
-| **剪贴板浮窗** | `Tab` | 切换分类标签（全部 / 文字 / 图片 / 文件 / 置顶） |
-| **剪贴板浮窗** | `Esc` | 清空搜索词或关闭浮窗 |
-| **标注 / 截图** | `⌘ Z` / `⇧⌘ Z` | 撤销 / 重做矢量标注 |
+| 想做什么 | 需要的权限 | 如何使用 |
+| --- | --- | --- |
+| 点一下记录就粘贴到原窗口 | 辅助功能 | 保持「选中历史后自动粘贴回原窗口」开启，在输入框按 ⌥V，点一条记录 |
+| 截图并标注 | 屏幕录制 | 授权后重启 ClipSnap，按 ⌥A 拖出选区，松开鼠标后画箭头、加文字或打码 |
 
----
+## 剪贴板和截图标注
 
-## 四、技术架构
+- **找内容**　按 ⌥V 后输入关键词，或切换到文字、图片、文件和置顶分类。图片视图以双列展示缩略图，按空格可放大预览。
+- **识别内容**　卡片显示来源应用图标，支持预览十六进制色值、识别链接域名和高亮代码片段。
+- **标注截图**　按 ⌥A 框选区域，松开鼠标就可以画箭头、加序号、写文字或打马赛克。完成后可复制图片或保存为 PNG。
+- **修改旧图**　从历史中选中图片，按 E 打开独立画板，可裁剪图片、缩放画布和添加标注。
+
+## 常用操作
+
+| 操作 | 快捷键 |
+| --- | --- |
+| 打开或收起历史，搜索文字、图片和文件记录 | ⌥V |
+| 截取屏幕区域 | ⌥A |
+| 预览选中的图片或长文本 | 空格键 |
+| 重新编辑一张历史图片 | E |
+| 置顶或取消置顶 | ⌘P |
+| 删除当前记录 | ⌘⌫ |
+| 选择第 1 到第 9 条记录 | ⌘1 至 ⌘9 |
+| 切换分类 | Tab |
+| 清空搜索或关闭浮窗 | Esc |
+| 撤销或重做标注 | ⌘Z 或 ⇧⌘Z |
+
+## 隐私和清理
+
+ClipSnap 运行时会记录复制内容，历史保存在本机。默认最多保留 500 条未置顶记录，可在设置中调整。点击「清空未置顶」会保留置顶项目，敏感记录请单独删除。部分应用会将复制内容标记为敏感，ClipSnap 默认忽略这类标记内容。请勿假定所有密码和验证码都能被识别。
+
+## 关注更新和反馈
+
+- 在[仓库首页](https://github.com/FlyingAngeryBird/ClipSnap)点击 **Star** 收藏项目。想收到新版通知，选择 **Watch → Custom → Releases** 并保存。
+- [查看版本记录](https://github.com/FlyingAngeryBird/ClipSnap/releases)或[提交问题与建议](https://github.com/FlyingAngeryBird/ClipSnap/issues)。请附上 macOS 版本、ClipSnap 版本和复现步骤，并遮住截图中的隐私信息。
+
+<details>
+<summary>开发者指南与贡献方式</summary>
+
+在 macOS 14 或更高版本上准备好 Swift 工具链和 macOS SDK 后，运行以下命令。
+
+```bash
+git clone https://github.com/FlyingAngeryBird/ClipSnap.git
+cd ClipSnap
+swift run ClipSnapVerify
+./scripts/build-app.sh
+```
+
+构建结果位于 `build/ClipSnap.app`。确认构建结果后，可用 `./scripts/build-app.sh --install` 安装到本机。使用 `./scripts/package-dmg.sh` 可生成兼容 Apple 芯片和 Intel 的 DMG。
+
+提交 Pull Request 时请说明解决的问题、验证步骤和结果。涉及界面变化时，请附上使用示例数据的前后对比图。
 
 ```text
 ClipSnap
@@ -157,8 +133,6 @@ ClipSnap
 └── docs/                              # 产品交互设计规范与架构文档
 ```
 
----
+</details>
 
-## 五、开源协议
-
-本项目基于 **[MIT License](LICENSE)** 开源，欢迎 Star、Fork、提 Issue 与 PR 一起把它打磨得更顺手！
+采用 [MIT 许可证](https://github.com/FlyingAngeryBird/ClipSnap/blob/main/LICENSE)。
