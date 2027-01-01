@@ -1,14 +1,18 @@
-<img src="Resources/AppIcon-1024.png" width="88" height="88" alt="ClipSnap" />
-
 # ClipSnap · Mac 剪贴板历史与截图标注
 
-刚复制的链接被下一段文字覆盖了？按 **⌥V** 找回来。想在截图上画箭头、打码再发出去？按 **⌥A**，框选后就能标注。
+![ClipSnap 的剪贴板浮窗，Option + V 打开历史，Option + A 截图标注](docs/media/ClipSnap.png)
 
 **[下载 Mac 版 v0.2.0（DMG）](https://github.com/FlyingAngeryBird/ClipSnap/releases/download/v0.2.0/ClipSnap-0.2.0-macOS.dmg)**　·　**[复制指令，让 AI 帮我安装](#agent-install)**　·　[查看最新版本](https://github.com/FlyingAngeryBird/ClipSnap/releases/latest)　·　[反馈问题](https://github.com/FlyingAngeryBird/ClipSnap/issues)
 
 macOS 14 或更高版本 · Apple 芯片和 Intel Mac 共用一个安装包 · 免费开源 · 历史记录保存在本机
 
 > **下载前请留意**　v0.2.0 使用临时签名，未经过 Apple 公证。首次打开时，macOS 可能提示无法验证开发者。请先确认下载来源，详见下方的首次打开说明。
+
+## 16 秒操作演示
+
+[![在 ClipSnap 中搜索周报、框选图表并标注阅读高峰、预览和编辑旧图](docs/media/ClipSnap.gif)](docs/media/ClipSnap.mp4)
+
+[下载 1080p 无声视频（MP4）](https://github.com/FlyingAngeryBird/ClipSnap/raw/refs/heads/main/docs/media/ClipSnap.mp4)　·　图中使用示例数据，操作画面来自 ClipSnap v0.2.0。
 
 ## 安装
 
@@ -61,12 +65,47 @@ AI 助手需要在本机具备相应操作权限。首次打开和系统授权�
 | 点一下记录就粘贴到原窗口 | 辅助功能 | 保持「选中历史后自动粘贴回原窗口」开启，在输入框按 ⌥V，点一条记录 |
 | 截图并标注 | 屏幕录制 | 授权后重启 ClipSnap，按 ⌥A 拖出选区，松开鼠标后画箭头、加文字或打码 |
 
-## 剪贴板和截图标注
+## 从历史记录到标注图片
 
-- **找内容**　按 ⌥V 后输入关键词，或切换到文字、图片、文件和置顶分类。图片视图以双列展示缩略图，按空格可放大预览。
+### 找回一张旧图
+
+按 **⌥V** 打开剪贴板，切换到「图片」，选中缩略图后按 **空格键** 查看大图。按 **Esc** 返回列表。
+
+![深色模式的剪贴板历史和浅色模式的双列图片分类](docs/media/History.png)
+
+### 给周报图表标出重点
+
+按 **⌥A**，拖动鼠标框选图表。松开后按 **A** 画箭头，按 **O** 圈出曲线的最高点。按 **⌘C** 复制结果，或按 **⌘S** 保存 PNG。
+
+![框选图表后，在浮动标注栏中选择箭头和椭圆](docs/media/Capture.png)
+
+### 回头再补一行字
+
+在剪贴板历史中选中图片，按 **E** 打开独立画板，选择文字工具，在图片上输入说明。完成后可以只复制、保存 PNG 或粘贴到原窗口。
+
+![独立画板中的周报图表，箭头和文字标出了周六的阅读高峰](docs/media/Editor.png)
+
+<details>
+<summary>查看 9 张原始界面截图</summary>
+
+| 剪贴板 | 截图与标注 | 设置与预览 |
+| --- | --- | --- |
+| [剪贴板历史](docs/media/screenshots/history.png) | [框选截图](docs/media/screenshots/selection.png) | [图片分类](docs/media/screenshots/gallery.png) |
+| [搜索周报](docs/media/screenshots/search.png) | [原地标注](docs/media/screenshots/annotate.png) | [空格预览](docs/media/screenshots/preview.png) |
+| [深色模式](docs/media/screenshots/dark.png) | [独立画板](docs/media/screenshots/editor.png) | [通用设置](docs/media/screenshots/settings.png) |
+
+</details>
+
+<details>
+<summary>更多功能</summary>
+
+
+- **找内容**　按 ⌥V 后输入关键词，或切换到文本、图片和置顶分类。图片视图以双列展示缩略图，按空格可放大预览。
 - **识别内容**　卡片显示来源应用图标，支持预览十六进制色值、识别链接域名和高亮代码片段。
 - **标注截图**　按 ⌥A 框选区域，松开鼠标就可以画箭头、加序号、写文字或打马赛克。完成后可复制图片或保存为 PNG。
 - **修改旧图**　从历史中选中图片，按 E 打开独立画板，可裁剪图片、缩放画布和添加标注。
+
+</details>
 
 ## 常用操作
 
